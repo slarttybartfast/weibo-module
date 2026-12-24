@@ -1,16 +1,16 @@
-#!name=微博去广告&净化(原版主体+最新去广告)
-#!desc=基于 fmz200 微博去广告&净化主体，保留原版使用效果与皮肤/图标解锁；所有去广告脚本拆分为小火箭短正则并升级为 WeiboPure v28，保护个人微博且发现页仅留热搜
+#!name=微博去广告&净化(小火箭原生自托管版)
+#!desc=全脚本自托管无外部兼容冲突：去开屏/信息流/评论区广告，保护个人最新微博，发现页仅留搜索与热搜，保留皮肤与会员图标解锁
 #!system=ios
 
 [Rule]
-# === 1. 新版防绕过：屏蔽微博 QUIC (UDP 443) 与私有 HTTPDNS ===
+# 屏蔽微博 QUIC (UDP 443) 与私有 HTTPDNS，防止绕过小火箭解密
 AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,weibo.cn)),REJECT-NO-DROP
 AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,weibo.com)),REJECT-NO-DROP
 DOMAIN,dns.weibo.cn,REJECT-NO-DROP
 DOMAIN,spotlight.sinaimg.cn,REJECT-NO-DROP
 URL-REGEX,^http:\/\/(?:[0-9]+\.){3}[0-9]+(?:\/v?\d+)?\/(?:sign_)?(?:(?:d|ss)[46]?|resolve)\?appkey=,REJECT-NO-DROP
 
-# === 2. 放行私信，拦截新版点赞/评论弹「领钱/积分」推送网关 ===
+# 放行私信，拦掉点赞/评论弹「领钱/积分」推送网关
 DOMAIN,api.im.weibo.cn,DIRECT
 DOMAIN,quicapi.im.weibo.cn,DIRECT
 DOMAIN,gateway.im.weibo.cn,REJECT
@@ -23,24 +23,8 @@ DOMAIN,quicgateway.im.weibo.cn,REJECT
 DOMAIN,quic.im.weibo.cn,REJECT
 AND,((DOMAIN-SUFFIX,im.weibo.cn),(DST-PORT,8080)),REJECT
 AND,((DOMAIN-SUFFIX,im.weibo.cn),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,116.133.8.132/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,116.133.8.132/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,111.13.225.45/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,111.13.225.45/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,49.7.37.32/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,49.7.37.32/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,125.94.246.102/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,125.94.246.102/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,36.51.224.17/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,36.51.224.17/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,202.108.0.32/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,202.108.0.32/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,36.51.224.90/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,36.51.224.90/32,no-resolve),(DST-PORT,8070)),REJECT
-AND,((IP-CIDR,111.13.89.162/32,no-resolve),(DST-PORT,8080)),REJECT
-AND,((IP-CIDR,111.13.89.162/32,no-resolve),(DST-PORT,8070)),REJECT
 
-# === 3. 原版 fmz200 日志与广告域名规则（放行 bootpreload/sdkapp/wbapp 交由开屏脚本清缓存） ===
+# 广告静态素材与日志域名
 URL-REGEX,^https?:\/\/api\.weibo\.cn\/2\/(push\/active|client\/addlog_batch|ad\/preload),REJECT-DROP
 URL-REGEX,^https?:\/\/api-cloudim\.api\.weibo\.com\/v1\/log\/,REJECT-DROP
 DOMAIN-SUFFIX,api.touch-moblie.com,REJECT-NO-DROP
@@ -58,12 +42,8 @@ DOMAIN-SUFFIX,gw5.push.mcp.weibo.cn,REJECT-NO-DROP
 DOMAIN-SUFFIX,gw6.push.mcp.weibo.cn,REJECT-NO-DROP
 DOMAIN-SUFFIX,game.weibo.cn,REJECT-NO-DROP
 DOMAIN-SUFFIX,game.weibo.com,REJECT-NO-DROP
-DOMAIN-SUFFIX,ads.viber.com,REJECT-NO-DROP
-DOMAIN-SUFFIX,ads-d.viber.com,REJECT-NO-DROP
-DOMAIN-SUFFIX,ads.aws.viber.com,REJECT-NO-DROP
 DOMAIN-SUFFIX,alitui.weibo.com,REJECT-NO-DROP
 DOMAIN-SUFFIX,alitui.weibo.com.cn,REJECT-NO-DROP
-DOMAIN-SUFFIX,dp.im.weibo.cn,REJECT-NO-DROP
 DOMAIN-SUFFIX,biz.weibo.com.cn,REJECT-NO-DROP
 DOMAIN-SUFFIX,click.uve.weibo.com,REJECT-NO-DROP
 DOMAIN-SUFFIX,preload-click.uve.weibo.com,REJECT-NO-DROP
@@ -78,7 +58,7 @@ DOMAIN,datacollection.uve.weibo.com,REJECT-NO-DROP
 DOMAIN,adpinpai.video.weibocdn.com,REJECT-NO-DROP
 DOMAIN,sbeacon.sina.com.cn,REJECT-NO-DROP
 
-# === 4. 微博主业务与图片视频直连 ===
+# 微博业务直连
 DOMAIN-SUFFIX,uve.weibo.com,DIRECT
 DOMAIN-SUFFIX,weibo.com,DIRECT
 DOMAIN-SUFFIX,weibocdn.com,DIRECT
@@ -88,24 +68,17 @@ DOMAIN-SUFFIX,sina.cn,DIRECT
 DOMAIN-SUFFIX,sinajs.cn,DIRECT
 
 [URL Rewrite]
-# === 原版 fmz200 重写与 Map Local（转为小火箭原生 reject-dict） ===
 ^https?:\/\/sdkapp\.uve\.weibo\.com\/interface\/sdk\/(get-lbs-cell-info\.php|sdkconfig\.php) - reject-dict
 ^https?:\/\/api\.weibo\.cn\/2\/logservice\/service\? - reject
-^https?:\/\/api\.weibo\.c(n|om)\/\d\/(cardlist\?v_f=\d|ad\/weibointl\?) - reject-dict
-^https?:\/\/weibointl\.api\.weibo\.c(n|om)\/portal\.php\?(?:.*&)?a=(?:get_coopen_ads|hot_search_users|get_searching_info|treehole)(?:&|$) - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/\d\/push\/daily - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/huati\/(discovery_home_bottom_getdotinfo|mobile_discovery_searchchange)\? - reject-dict
 ^https?:\/\/bootrealtime\.uve\.weibo\.com\/v\d\/ad\/realtime - reject-dict
-^https?:\/\/card\.weibo\.com\/article\/m\/aj\/(reward|uvead)\? - reject-dict
-^https?:\/\/weibo\.com\/ttarticle\/x\/m\/aj\/(reward|uvead)\? - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/huati\/discovery_home_bottom_channels - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/chaohua\/discovery\/home_bottom\/switch - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/was\/finder\/searchbarchange\? - reject-dict
-^https?:\/\/m?api\.weibo\.c(n|om)\/2\/push\/info\? - reject-dict
-
-# === 补充新版开屏竞价、评论弹幕与红包弹窗广告接口 ===
 ^https?:\/\/tqt\.weibo\.cn\/(?:api\/fortune\/decisionMaker|data\/collect\.php|sdk\/v\d+\/conf) - reject-dict
 ^https?:\/\/sdkmonitor\.biz\.weibo\.com\/common-resource(?:\?|$) - reject-dict
+^https?:\/\/card\.weibo\.com\/article\/m\/aj\/(reward|uvead)\? - reject-dict
+^https?:\/\/weibo\.com\/ttarticle\/x\/m\/aj\/(reward|uvead)\? - reject-dict
+^https?:\/\/m?api\.weibo\.c(n|om)\/\d\/push\/(daily|info) - reject-dict
+^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/huati\/(discovery_home_bottom_getdotinfo|mobile_discovery_searchchange|discovery_home_bottom_channels) - reject-dict
+^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/chaohua\/discovery\/home_bottom\/switch - reject-dict
+^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/was\/finder\/searchbarchange - reject-dict
 ^https?:\/\/m?api\.weibo\.c(n|om)\/2\/ad\/ - reject-dict
 ^https?:\/\/m?api\.weibo\.c(n|om)\/2\/comments\/bullet_screens - reject-dict
 ^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/(container_positive|push_info|friends\/bubble) - reject-dict
@@ -114,32 +87,18 @@ DOMAIN-SUFFIX,sinajs.cn,DIRECT
 ^https?:\/\/m?api\.weibo\.c(n|om)\/2\/ug\/(checkin|task|gold|coin|incentive|welfare|read\/redpacket\/config) - reject-dict
 
 [Script]
-# === 1. 首页「关注 / 最新微博」安全去广告（绝不屏蔽自己最新微博） ===
-微博首页关注流安全去广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(groups\/timeline|statuses\/(unread_)?friends(\/|_)timeline|statuses\/container_timeline(_unread)?)\?,requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_discover_only_hot.js?v=2
+# === 全部指向你自己的原生脚本 weibo_pure_sr.js（无 argument / 无 max-size=0） ===
+微博发现页仅留热搜 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/search\/(finder|container_discover|container_timeline), script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
+微博首页关注流去广告 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(groups\/timeline|statuses\/(unread_)?friends(\/|_)timeline|statuses\/container_timeline(_unread|_hot)?|statuses\/unread_hot_timeline), script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
+微博评论区去广告 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(comments\/(mix_comments|build_comments)|statuses\/(container_detail_comment|container_detail_mix|container_detail_forward|repost_timeline)|video\/comment_half_screen), script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
+微博详情页去广告 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/(extend|container_detail)\?, script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
+微博话题超话与热搜页去广告 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(page|0?flowpage|flowlist|searchall|cardlist|statuses\/container_timeline_topic|statuses\/container_timeline_topicpage), script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
+微博开屏去广告 = type=http-response, pattern=^https?:\/\/(bootpreload|sdkapp|wbapp)\.uve\.weibo\.com\/(v\d+\/ad\/preload|interface\/sdk\/sdkad\.php|preload\/get_ad|wbapplua\/wbpullad\.lua), script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js, requires-body=true, timeout=60
 
-# === 2. 发现页仅保留搜索框与微博热搜 ===
-微博发现页仅保留热搜 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/search\/(finder|container_discover|container_timeline)\?,requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_discover_only_hot.js?v=2
-
-# === 3. 按原版主体逐条拆分，全部升级为最新 WeiboPure v28 去广告（无复杂断言，小火箭 100% 触发） ===
-微博热搜页面广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(page|0?flowpage|flowlist)\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博话题页面广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/searchall\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博超话页面广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_timeline_topicpage\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博超话tab页净化 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_timeline_topic\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博详情页面广告1 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/extend\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博详情页面广告2 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_detail\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博评论区广告1 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/comments\/(mix_comments|build_comments)\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博评论区广告2 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/(container_detail_comment|container_detail_mix)\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博视频评论区广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/video\/comment_half_screen\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博转发区广告1 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/container_detail_forward\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博转发区广告2 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/statuses\/repost_timeline\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博热门与视频流广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(cardlist|statuses\/(container_timeline_hot|unread_hot_timeline|video_mixtimeline)|video\/(community_tab|remind_info|tiny_stream_video_list|flow_video_list|flow_stream|full_screen_stream)|container\/get_item)\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博开屏广告脚本 = type=http-response,pattern=^https?:\/\/(bootpreload|sdkapp|wbapp)\.uve\.weibo\.com\/(v\d+\/ad\/preload|interface\/sdk\/sdkad\.php|preload\/get_ad|wbapplua\/wbpullad\.lua),requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-微博轻享版去广告 = type=http-response,pattern=^https?:\/\/weibointl\.api\.weibo\.c(n|om)\/portal\.php\?,requires-body=1,max-size=0,timeout=30,argument="屏蔽投票微博=0&精简评论区=0&去除AI智搜=0",script-path=https://raw.githubusercontent.com/Hey-sayiwanna/Surge-Modules/main/Weibo/WeiboPure.v28.js
-
-# === 4. 原版特色功能原样保留（已去掉会隐藏首页关注的 allgroups/v2） ===
-自定义tab皮肤 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/client\/light_skin,requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/zmqcherish/proxy-script/main/weibo_main.js
-非会员设置tab皮肤 = type=http-response,pattern=^https?:\/\/new\.vip\.weibo\.c(n|om)\/littleskin\/preview,requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/zmqcherish/proxy-script/main/weibo_main.js
-解锁微博会员APP图标 = type=http-response,pattern=^https?:\/\/new\.vip\.weibo\.c(n|om)\/aj\/appicon\/list,requires-body=1,max-size=0,timeout=30,script-path=https://raw.githubusercontent.com/fmz200/wool_scripts/main/Scripts/weibo/weibo_vip.js
+# === 原版皮肤与会员图标解锁 ===
+自定义tab皮肤 = type=http-response, pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/!\/client\/light_skin, script-path=https://raw.githubusercontent.com/zmqcherish/proxy-script/main/weibo_main.js, requires-body=true, timeout=60
+非会员设置tab皮肤 = type=http-response, pattern=^https?:\/\/new\.vip\.weibo\.c(n|om)\/littleskin\/preview, script-path=https://raw.githubusercontent.com/zmqcherish/proxy-script/main/weibo_main.js, requires-body=true, timeout=60
+解锁微博会员APP图标 = type=http-response, pattern=^https?:\/\/new\.vip\.weibo\.c(n|om)\/aj\/appicon\/list, script-path=https://raw.githubusercontent.com/fmz200/wool_scripts/main/Scripts/weibo/weibo_vip.js, requires-body=true, timeout=60
 
 [MITM]
 hostname = %APPEND% *.weibo.cn, *.weibo.com, weibo.com, *.uve.weibo.com, weibointl.api.weibo.cn, new.vip.weibo.cn, new.vip.weibo.com, dp.im.weibo.cn, tqt.weibo.cn, sdkmonitor.biz.weibo.com
