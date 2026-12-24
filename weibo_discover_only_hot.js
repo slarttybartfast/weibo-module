@@ -1,6 +1,7 @@
 /**
- * 微博发现页极致净化：仅保留搜索框与微博热搜（过滤热搜内商业推广词条）
- * 放行正常关键词搜索(100103)与完整热搜榜(106003)
+ * 微博双功能净化脚本：
+ * 1. 首页「关注 / 最新微博」：仅删严格标记的广告，强制保护自己发的微博不被误伤
+ * 2. 发现页：仅保留搜索框与微博热搜（过滤热搜内商业推广词条），放行正常搜索与完整热搜榜
  */
 
 const url = ($request && $request.url) || "";
@@ -12,8 +13,21 @@ if (!body) {
   try {
     const obj = JSON.parse(body);
 
-    // 1. 发现页主入口：/2/search/finder
-    if (url.includes("/search/finder")) {
+    // ================= 一、首页「关注 / 最新微博」安全去广告 =================
+    const isHomeFollow =
+      url.includes("/groups/timeline") ||
+      url.includes("/statuses/friends_timeline") ||
+      url.includes("/statuses/unread_friends_timeline") ||
+      url.includes("/statuses/friends/timeline") ||
+      /\/statuses\/container_timeline(_unread)?(\?|$)/.test(url);
+
+    if (isHomeFollow) {
+      cleanHomeFollowFeed(obj);
+      $done({ body: JSON.stringify(obj) });
+    }
+
+    // ================= 二、发现页仅保留搜索框与微博热搜 =================
+    else if (url.includes("/search/finder")) {
       if (obj.channelInfo) {
         if (Array.isArray(obj.channelInfo.channels)) {
           const discoverCh = obj.channelInfo.channels.find(
@@ -44,10 +58,7 @@ if (!body) {
 
       cleanExtraFields(obj);
       $done({ body: JSON.stringify(obj) });
-    }
-
-    // 2. 发现页内容刷新：/2/search/container_discover
-    else if (url.includes("/search/container_discover")) {
+    } else if (url.includes("/search/container_discover")) {
       const isLoadMore =
         /[?&](since_id|max_id|cursor)=[^&]+/.test(url) ||
         /[?&]page=([2-9]|\d{2,})/.test(url);
@@ -60,10 +71,7 @@ if (!body) {
         cleanExtraFields(obj);
       }
       $done({ body: JSON.stringify(obj) });
-    }
-
-    // 3. 发现页下拉推荐流：/2/search/container_timeline
-    else if (url.includes("/search/container_timeline")) {
+    } else if (url.includes("/search/container_timeline")) {
       const isNormalSearch =
         /containerid=100103/.test(url) || /[?&]q=[^&]+/.test(url);
       const isFullHotList = /containerid=106003/.test(url);
@@ -83,6 +91,69 @@ if (!body) {
   }
 }
 
+// ---------- 首页关注流：只删严格广告，绝不误伤自己的微博 ----------
+function cleanHomeFollowFeed(obj) {
+  if (!obj || typeof obj !== "object") return;
+
+  if (Array.isArray(obj.advertises)) obj.advertises = [];
+  if (Array.isArray(obj.ad)) obj.ad = [];
+
+  if (Array.isArray(obj.statuses)) {
+    obj.statuses = obj.statuses.filter((mblog) => !isStrictAdMblog(mblog));
+  }
+
+  if (Array.isArray(obj.items)) {
+    obj.items = obj.items.filter((item) => !isStrictAdFeedItem(item));
+  }
+}
+
+function isStrictAdMblog(mblog) {
+  if (!mblog || typeof mblog !== "object") return false;
+
+  // 强制保护：自己发的微博带可编辑标记，直接放行
+  if (mblog.can_edit === true || mblog.edit_config) return false;
+
+  // 仅拦截官方明确标记为广告的动态
+  if (mblog.mblogtype === 1) return true;
+  if (mblog.ad_state === 1) return true;
+  if (mblog.is_ad === true || mblog.is_ad === 1) return true;
+
+  const typeName = String(mblog.mblogtypename || "").trim();
+  if (typeName === "广告" || typeName === "热推") return true;
+
+  if (mblog.promotion && typeof mblog.promotion === "object") {
+    const pType = String(
+      mblog.promotion.type || mblog.promotion.ad || ""
+    ).toLowerCase();
+    if (pType === "ad") return true;
+    if (mblog.promotion.adtype && Number(mblog.promotion.adtype) > 0) return true;
+  }
+
+  return false;
+}
+
+function isStrictAdFeedItem(item) {
+  if (!item || typeof item !== "object") return false;
+  const data = item.data || item;
+
+  if (item.category === "feed" || data.mblog || data.idstr || data.mid) {
+    return isStrictAdMblog(data.mblog || data);
+  }
+
+  const itemid = String(data.itemid || item.itemid || "").toLowerCase();
+  if (
+    data.promotion &&
+    String(data.promotion.type || "").toLowerCase() === "ad"
+  ) {
+    return true;
+  }
+  if (data.is_ad === true || data.ad_state === 1) return true;
+  if (itemid.includes("advert") || itemid.includes("ad_")) return true;
+
+  return false;
+}
+
+// ---------- 发现页：仅保留热搜 ----------
 function cleanDiscoverPayload(payload) {
   if (!payload || typeof payload !== "object") return;
 
@@ -107,7 +178,6 @@ function filterOnlyHotSearch(items) {
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
 
-    // 递归处理分组容器，拆掉混在里面的圆标入口、广告横幅和推荐流
     if (item.category === "group" && Array.isArray(item.items)) {
       const subKept = filterOnlyHotSearch(item.items);
       if (subKept.length > 0) {
@@ -117,21 +187,18 @@ function filterOnlyHotSearch(items) {
       continue;
     }
 
-    // 丢弃所有推荐微博流、广告横幅与圆标活动栏
     const data = item.data || item;
     if (item.category === "feed" || data.mblog) continue;
     if (data.card_type === 118 || data.card_type === 19 || data.promotion) {
       continue;
     }
 
-    // 情况 A：直接是热搜卡片 (card_type: 17)
     if (data.card_type === 17) {
       cleanHotWordsGroup(data);
       kept.push(item);
       continue;
     }
 
-    // 情况 B：复合卡片 (card_type: 11)，只保留热搜卡片及标题/更多入口
     if (data.card_type === 11 && Array.isArray(data.card_group)) {
       const isHotContainer =
         isHotSubCard(data) || data.card_group.some((sub) => isHotSubCard(sub));
@@ -159,7 +226,6 @@ function filterOnlyHotSearch(items) {
       continue;
     }
 
-    // 情况 C：其他明确带热搜标识的独立卡片
     if (isHotSubCard(data) || isHotSubCard(item)) {
       cleanHotWordsGroup(data);
       kept.push(item);
