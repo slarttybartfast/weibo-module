@@ -1,9 +1,10 @@
 /**
- * Shadowrocket 原生微博去广告与净化脚本（v3 修复 edit_config 误放行广告）
+ * Shadowrocket 原生微博去广告与净化脚本（v4）
  * - 开屏广告清理（兼容 sdkad.php 尾部 OK）
- * - 首页关注/最新/热门流去广告（严格按广告标记过滤，不误伤自己发的微博）
+ * - 首页删除「全部关注」，打开默认进入「最新微博 / 最新关注」
+ * - 首页关注/最新/热门流去广告（保护自己发的微博）
  * - 评论区 / 详情页 / 转发区去广告
- * - 发现页仅保留搜索框与微博热搜（放行正常搜索与完整热搜榜）
+ * - 发现页仅保留搜索框与微博热搜，去掉下方「热点」栏与「这里什么都没有」占位提示
  * - 话题 / 超话 / 热搜页 / cardlist 去广告
  */
 
@@ -26,7 +27,10 @@ if (!rawBody) {
     } else {
       const obj = JSON.parse(rawBody);
 
-      if (
+      if (url.includes("/groups/allgroups")) {
+        handleAllGroups(obj);
+        $done({ body: JSON.stringify(obj) });
+      } else if (
         url.includes("/search/finder") ||
         url.includes("/search/container_discover") ||
         url.includes("/search/container_timeline")
@@ -56,6 +60,54 @@ if (!rawBody) {
     }
   } catch (e) {
     $done({});
+  }
+}
+
+// ==================== 0. 首页分组：删除「全部关注」，默认「最新微博 / 最新关注」 ====================
+function handleAllGroups(obj) {
+  if (!obj || typeof obj !== "object") return;
+
+  const isAllFollow = (g) => {
+    if (!g || typeof g !== "object") return false;
+    const t = String(g.title || g.name || "").trim();
+    return t === "全部关注";
+  };
+
+  const isLatestFollow = (g) => {
+    if (!g || typeof g !== "object") return false;
+    const t = String(g.title || g.name || "").trim();
+    return t === "最新微博" || t === "最新关注";
+  };
+
+  const cleanGroupList = (list) => {
+    if (!Array.isArray(list)) return list;
+    const filtered = list.filter((g) => !isAllFollow(g));
+    const latestIdx = filtered.findIndex((g) => isLatestFollow(g));
+    if (latestIdx > 0) {
+      const [latest] = filtered.splice(latestIdx, 1);
+      filtered.unshift(latest);
+    }
+    return filtered;
+  };
+
+  if (Array.isArray(obj.pageDatas)) {
+    for (const page of obj.pageDatas) {
+      if (!page || typeof page !== "object") continue;
+      if (Array.isArray(page.categories)) {
+        for (const cat of page.categories) {
+          if (cat && Array.isArray(cat.pageDatas)) {
+            cat.pageDatas = cleanGroupList(cat.pageDatas);
+          }
+        }
+      }
+      if (Array.isArray(page.pageDatas)) {
+        page.pageDatas = cleanGroupList(page.pageDatas);
+      }
+    }
+  }
+
+  if (Array.isArray(obj.groups)) {
+    obj.groups = cleanGroupList(obj.groups);
   }
 }
 
@@ -102,7 +154,6 @@ function handleSplash(body) {
 function isAdMblog(m) {
   if (!m || typeof m !== "object") return false;
 
-  // 1. 先检查官方明确广告标记
   if (m.mblogtype === 1) return true;
   if (m.ad_state === 1) return true;
   if (m.is_ad === true || m.is_ad === 1) return true;
@@ -119,10 +170,9 @@ function isAdMblog(m) {
 
   if (m.page_info && m.page_info.type === "ad") return true;
 
-  // 2. 保护自己发的可编辑原微博（不再用 edit_config，避免误放行广告）
+  // 保护自己发的可编辑微博
   if (m.can_edit === true) return false;
 
-  // 3. 拦截带推广/监播字段的微博
   if (m.promotion && typeof m.promotion === "object") {
     if (Object.keys(m.promotion).length > 0) return true;
   }
@@ -305,7 +355,6 @@ function filterCommentItems(items, isPureCommentApi) {
     const data = item.data || item;
     if (isAdCardNode(item) || isAdCardNode(data)) continue;
 
-    // 评论列表里插播的非评论卡片（广告/荐读/相关推荐/博主好物）
     if (item.category === "card") {
       if (isPureCommentApi) continue;
       const titleText = String(
@@ -329,33 +378,73 @@ function filterCommentItems(items, isPureCommentApi) {
   return result;
 }
 
-// ==================== 4. 发现页仅保留搜索框与热搜 ====================
+// ==================== 4. 发现页仅保留搜索框与热搜（下方彻底空白） ====================
+function makeBlankItems() {
+  return [
+    {
+      category: "card",
+      itemId: "sr_blank_keep",
+      data: {
+        card_type: 11,
+        card_group: []
+      }
+    }
+  ];
+}
+
 function handleDiscover(reqUrl, obj) {
   if (reqUrl.includes("/search/finder")) {
-    if (obj.channelInfo) {
-      if (Array.isArray(obj.channelInfo.channels)) {
+    let topHeaderHasHot = false;
+    if (obj.header && obj.header.data && Array.isArray(obj.header.data.items)) {
+      obj.header.data.items = filterOnlyHotSearch(obj.header.data.items);
+      topHeaderHasHot = obj.header.data.items.length > 0;
+    }
+
+    if (obj.channelInfo && Array.isArray(obj.channelInfo.channels)) {
+      const anyChannelHasHot = obj.channelInfo.channels.some((ch) => {
+        if (!ch || !ch.payload) return false;
+        const p = ch.payload;
+        const hItems =
+          p.header && p.header.data && Array.isArray(p.header.data.items)
+            ? filterOnlyHotSearch(p.header.data.items)
+            : [];
+        const bItems = Array.isArray(p.items) ? filterOnlyHotSearch(p.items) : [];
+        return hItems.length > 0 || bItems.length > 0;
+      });
+
+      if (topHeaderHasHot && !anyChannelHasHot) {
+        // 热搜已在顶层 header，直接清空底部「热点 / 同城」等子频道栏
+        obj.channelInfo.channels = [];
+      } else {
         const discoverCh = obj.channelInfo.channels.find(
           (c) =>
             c &&
             (c.en_name === "discover" ||
               c.key === "discover" ||
-              c.name === "发现")
+              c.name === "发现" ||
+              c.name === "热点")
         );
-        obj.channelInfo.channels = discoverCh
-          ? [discoverCh]
-          : obj.channelInfo.channels.slice(0, 1);
+        const keptCh = discoverCh || obj.channelInfo.channels[0];
+        obj.channelInfo.channels = keptCh ? [keptCh] : [];
 
         obj.channelInfo.channels.forEach((ch) => {
-          if (ch && ch.payload) cleanDiscoverPayload(ch.payload);
+          if (!ch) return;
+          if (ch.name === "热点") ch.name = "";
+          if (ch.title === "热点") ch.title = "";
+          if (ch.payload) cleanDiscoverPayload(ch.payload);
         });
       }
+
       if (Array.isArray(obj.channelInfo.moreChannels)) {
         obj.channelInfo.moreChannels = [];
       }
     }
-    if (obj.header || Array.isArray(obj.items)) {
-      cleanDiscoverPayload(obj);
+
+    if (Array.isArray(obj.items)) {
+      const keptItems = filterOnlyHotSearch(obj.items);
+      obj.items = keptItems.length > 0 ? keptItems : makeBlankItems();
     }
+
     cleanDiscoverExtra(obj);
     return true;
   }
@@ -381,7 +470,10 @@ function handleDiscover(reqUrl, obj) {
       handleFeedAndCards(obj);
       return true;
     }
-    obj.items = [];
+    const isLoadMore =
+      /[?&](since_id|max_id|cursor)=[^&]+/.test(reqUrl) ||
+      /[?&]page=([2-9]|\d{2,})/.test(reqUrl);
+    obj.items = isLoadMore ? [] : makeBlankItems();
     cleanDiscoverExtra(obj);
     return true;
   }
@@ -399,8 +491,15 @@ function cleanDiscoverPayload(payload) {
     payload.header.data.items = filterOnlyHotSearch(payload.header.data.items);
   }
   if (Array.isArray(payload.items)) {
-    payload.items = filterOnlyHotSearch(payload.items);
+    const kept = filterOnlyHotSearch(payload.items);
+    payload.items = kept.length > 0 ? kept : makeBlankItems();
   }
+  delete payload.channelInfo;
+  delete payload.channels;
+  delete payload.tabs;
+  delete payload.tab_list;
+  delete payload.sub_channels;
+  delete payload.nav_list;
   cleanDiscoverExtra(payload);
 }
 
@@ -408,6 +507,8 @@ function filterOnlyHotSearch(items) {
   const kept = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
+
+    if (item.category === "channel") continue;
 
     if (item.category === "group" && Array.isArray(item.items)) {
       const sub = filterOnlyHotSearch(item.items);
@@ -420,9 +521,17 @@ function filterOnlyHotSearch(items) {
 
     const data = item.data || item;
     if (item.category === "feed" || data.mblog) continue;
-    if (data.card_type === 118 || data.card_type === 19 || data.promotion) {
+    if (
+      data.card_type === 118 ||
+      data.card_type === 19 ||
+      data.card_type === 116 ||
+      data.promotion
+    ) {
       continue;
     }
+
+    const rawTitle = String(data.title || data.name || data.desc || "").trim();
+    if (rawTitle === "热点") continue;
 
     if (data.card_type === 17) {
       cleanHotWordsGroup(data);
@@ -440,7 +549,8 @@ function filterOnlyHotSearch(items) {
             sub.promotion ||
             sub.is_ad ||
             sub.card_type === 118 ||
-            sub.card_type === 19
+            sub.card_type === 19 ||
+            sub.card_type === 116
           ) {
             return false;
           }
@@ -467,14 +577,17 @@ function isHotSubCard(node) {
   if (!node || typeof node !== "object") return false;
   if (node.mblog || node.promotion) return false;
   if (node.card_type === 17) return true;
-  if (node.card_type === 118 || node.card_type === 19) return false;
+  if (node.card_type === 118 || node.card_type === 19 || node.card_type === 116) {
+    return false;
+  }
 
   const itemid = String(node.itemid || node.itemId || "");
-  const title = String(node.title || node.desc || node.title_sub || "");
+  const title = String(node.title || node.desc || node.title_sub || "").trim();
+  if (title === "热点") return false;
 
   if (
     /hot_search|realtimehot|finder_hot|hotword|hotsearch/i.test(itemid) &&
-    !/icon|banner|advert|tab|feed/i.test(itemid)
+    !/icon|banner|advert|tab|feed|channel/i.test(itemid)
   ) {
     return true;
   }
@@ -503,6 +616,7 @@ function cleanDiscoverExtra(obj) {
     delete obj.loadedInfo.headers;
     delete obj.loadedInfo.headerBack;
     delete obj.loadedInfo.theme;
+    obj.loadedInfo.no_more = true;
   }
   if (obj.pageInfo) {
     delete obj.pageInfo.since_id;
@@ -514,4 +628,7 @@ function cleanDiscoverExtra(obj) {
   delete obj.next_cursor;
   delete obj.bottom_tips;
   delete obj.header_banner;
+  delete obj.empty_tip;
+  delete obj.empty_msg;
+  delete obj.no_data_tip;
 }
