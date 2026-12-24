@@ -1,9 +1,9 @@
 /**
- * Shadowrocket 原生微博去广告与净化脚本（单文件零依赖）
+ * Shadowrocket 原生微博去广告与净化脚本（v3 修复 edit_config 误放行广告）
  * - 开屏广告清理（兼容 sdkad.php 尾部 OK）
- * - 首页关注/最新/热门流去广告（严格放行自己发的微博）
- * - 评论区 / 详情页 / 转发区去广告（trend、commentAdType、head_cards、荐读/推广卡片）
- * - 发现页仅保留搜索框与微博热搜（过滤热搜商业词条，放行正常搜索与完整热搜榜）
+ * - 首页关注/最新/热门流去广告（严格按广告标记过滤，不误伤自己发的微博）
+ * - 评论区 / 详情页 / 转发区去广告
+ * - 发现页仅保留搜索框与微博热搜（放行正常搜索与完整热搜榜）
  * - 话题 / 超话 / 热搜页 / cardlist 去广告
  */
 
@@ -14,7 +14,6 @@ if (!rawBody) {
   $done({});
 } else {
   try {
-    // 1. 开屏广告接口（部分返回体尾部带 "OK"）
     if (
       url.includes("/ad/preload") ||
       url.includes("/ad/realtime") ||
@@ -26,26 +25,15 @@ if (!rawBody) {
       $done(cleanedSplash ? { body: cleanedSplash } : {});
     } else {
       const obj = JSON.parse(rawBody);
-      let tag = "";
 
-      // 2. 发现页仅保留搜索框与热搜
       if (
         url.includes("/search/finder") ||
         url.includes("/search/container_discover") ||
         url.includes("/search/container_timeline")
       ) {
-        tag = "discover";
         const modified = handleDiscover(url, obj);
-        if (!modified) {
-          $done({});
-        } else {
-          console.log("[WeiboSR] 已净化发现页: " + url.split("?")[0]);
-          $done({ body: JSON.stringify(obj) });
-        }
-      }
-
-      // 3. 帖子详情、评论区、转发区、视频半屏评论
-      else if (
+        $done(modified ? { body: JSON.stringify(obj) } : {});
+      } else if (
         url.includes("/statuses/extend") ||
         url.includes("/statuses/container_detail") ||
         url.includes("/comments/mix_comments") ||
@@ -53,22 +41,20 @@ if (!rawBody) {
         url.includes("/statuses/repost_timeline") ||
         url.includes("/video/comment_half_screen")
       ) {
-        tag = "detail_comment";
-        handleDetailAndComment(obj);
-        console.log("[WeiboSR] 已清理详情/评论区广告: " + url.split("?")[0]);
+        const isPureCommentApi =
+          url.includes("container_detail_comment") ||
+          url.includes("container_detail_mix") ||
+          url.includes("mix_comments") ||
+          url.includes("build_comments") ||
+          url.includes("comment_half_screen");
+        handleDetailAndComment(obj, isPureCommentApi);
         $done({ body: JSON.stringify(obj) });
-      }
-
-      // 4. 首页关注 / 最新微博 / 热门流 / 话题 / 超话 / 热搜页 / cardlist
-      else {
-        tag = "feed";
+      } else {
         handleFeedAndCards(obj);
-        console.log("[WeiboSR] 已清理信息流广告: " + url.split("?")[0]);
         $done({ body: JSON.stringify(obj) });
       }
     }
   } catch (e) {
-    console.log("[WeiboSR] 解析跳过: " + String(e));
     $done({});
   }
 }
@@ -109,73 +95,70 @@ function handleSplash(body) {
   if (typeof obj.realtime_ad_timeout_duration !== "undefined") {
     obj.realtime_ad_timeout_duration = 0;
   }
-  console.log("[WeiboSR] 已清理开屏广告缓存");
   return JSON.stringify(obj) + suffix;
 }
 
 // ==================== 2. 首页与通用信息流 ====================
-function isOwnMblog(m) {
-  if (!m || typeof m !== "object") return false;
-  return m.can_edit === true || Boolean(m.edit_config);
-}
-
 function isAdMblog(m) {
   if (!m || typeof m !== "object") return false;
-  // 最高优先级保护：自己发的微博绝不拦截
-  if (isOwnMblog(m)) return false;
 
+  // 1. 先检查官方明确广告标记
   if (m.mblogtype === 1) return true;
   if (m.ad_state === 1) return true;
   if (m.is_ad === true || m.is_ad === 1) return true;
   if (m.readtimetype === "adMblog") return true;
-
-  const typeName = String(m.mblogtypename || "").trim();
-  if (
-    typeName === "广告" ||
-    typeName === "热推" ||
-    typeName.includes("广告") ||
-    typeName.includes("热推") ||
-    typeName.includes("商业推广")
-  ) {
+  if (m.ad_info && typeof m.ad_info === "object" && Object.keys(m.ad_info).length > 0) {
     return true;
   }
 
-  if (m.promotion && typeof m.promotion === "object") {
-    const pType = String(m.promotion.type || "").toLowerCase();
-    if (
-      pType === "ad" ||
-      pType === "hongbao" ||
-      Number(m.promotion.adtype) > 0 ||
-      Boolean(m.promotion.monitor_url) ||
-      Boolean(m.promotion.ad)
-    ) {
-      return true;
-    }
-  }
+  const typeName = String(m.mblogtypename || "").trim();
+  if (/广告|热推|商业推广/.test(typeName)) return true;
+
+  const adMark = String(m.ad_mark || "").trim();
+  if (/广告|热推|推广/.test(adMark)) return true;
 
   if (m.page_info && m.page_info.type === "ad") return true;
+
+  // 2. 保护自己发的可编辑原微博（不再用 edit_config，避免误放行广告）
+  if (m.can_edit === true) return false;
+
+  // 3. 拦截带推广/监播字段的微博
+  if (m.promotion && typeof m.promotion === "object") {
+    if (Object.keys(m.promotion).length > 0) return true;
+  }
+
+  if (m.title && typeof m.title === "object") {
+    const t = String(m.title.text || "");
+    if (/广告|热推|商业推广/.test(t)) return true;
+  }
+
   return false;
 }
 
 function isAdCardNode(node) {
   if (!node || typeof node !== "object") return false;
-  if (node.type === "trend") return true;
-  if (node.commentAdType || node.adType) return true;
+  if (node.type === "trend" || node.type === "ad") return true;
+  if (node.commentAdType || node.adType || node.ad_type) return true;
   if (node.ad_state === 1 || node.is_ad === true || node.is_ad === 1) {
     return true;
   }
-  if (node.card_type === 118 || node.card_type === 19) return true;
+  if (node.ad_info && typeof node.ad_info === "object" && Object.keys(node.ad_info).length > 0) {
+    return true;
+  }
+  if (node.card_type === 118 || node.card_type === 19 || node.card_type === 217 || node.card_type === 247) {
+    return true;
+  }
 
   const itemid = String(node.itemid || node.itemId || "");
   if (
     itemid.includes("c_type:51") ||
     itemid.includes("t:51") ||
-    /advert|comment_ad|ad_card|_ad\b|sponsor|hongbao/i.test(itemid)
+    /advert|comment_ad|ad_card|_ad\b|sponsor|hongbao|product_ad|bottom_ad/i.test(itemid)
   ) {
     return true;
   }
 
-  if (node.promotion && typeof node.promotion === "object") {
+  if (node.promotion && typeof node.promotion === "object" && Object.keys(node.promotion).length > 0) {
     return true;
   }
 
@@ -187,7 +170,9 @@ function filterFeedItems(items) {
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
 
-    if (item.type === "trend" || item.commentAdType || item.adType) continue;
+    if (item.type === "trend" || item.type === "ad" || item.commentAdType || item.adType) {
+      continue;
+    }
 
     if (item.category === "group" && Array.isArray(item.items)) {
       const sub = filterFeedItems(item.items);
@@ -202,6 +187,7 @@ function filterFeedItems(items) {
     if (item.category === "feed" || data.mblog || data.mid || data.idstr) {
       const m = data.mblog || data;
       if (isAdMblog(m)) continue;
+      if (isAdCardNode(item)) continue;
       result.push(item);
       continue;
     }
@@ -257,12 +243,14 @@ function handleFeedAndCards(obj) {
 }
 
 // ==================== 3. 帖子详情、评论区与转发区 ====================
-function handleDetailAndComment(obj) {
+function handleDetailAndComment(obj, isPureCommentApi) {
   if (!obj || typeof obj !== "object") return;
 
-  // statuses/extend 常见正文下方好物/推广横幅
   if (Array.isArray(obj.head_cards)) obj.head_cards = [];
   if (Array.isArray(obj.header_cards)) obj.header_cards = [];
+  if (Array.isArray(obj.top_cards)) obj.top_cards = [];
+  if (Array.isArray(obj.bottom_cards)) obj.bottom_cards = [];
+  if (Array.isArray(obj.recommend_cards)) obj.recommend_cards = [];
   if (Array.isArray(obj.advertises)) obj.advertises = [];
   if (Array.isArray(obj.ad)) obj.ad = [];
   if (Array.isArray(obj.trends)) obj.trends = [];
@@ -270,18 +258,16 @@ function handleDetailAndComment(obj) {
   delete obj.reward_info;
   delete obj.vip_tip;
 
-  // container_detail / container_detail_comment / container_detail_mix / forward
   if (Array.isArray(obj.items)) {
-    obj.items = filterCommentItems(obj.items);
+    obj.items = filterCommentItems(obj.items, isPureCommentApi);
   }
 
-  // mix_comments / build_comments
   if (Array.isArray(obj.datas)) {
     obj.datas = obj.datas.filter((d) => {
       if (!d || typeof d !== "object") return false;
-      if (d.type === 1 || d.type === "trend") return false;
+      if (d.type === 1 || d.type === "trend" || d.type === "ad") return false;
       if (d.adType || d.commentAdType) return false;
-      if (d.data && isAdCardNode(d.data)) return false;
+      if (d.data && (d.data.card_type || isAdCardNode(d.data))) return false;
       if (d.data && d.data.mblog && isAdMblog(d.data.mblog)) return false;
       return true;
     });
@@ -299,17 +285,16 @@ function handleDetailAndComment(obj) {
   }
 }
 
-function filterCommentItems(items) {
+function filterCommentItems(items, isPureCommentApi) {
   const result = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
 
-    // 评论区最常见的两种新版广告：type === "trend" 与 commentAdType
-    if (item.type === "trend") continue;
+    if (item.type === "trend" || item.type === "ad") continue;
     if (item.commentAdType || item.adType) continue;
 
     if (item.category === "group" && Array.isArray(item.items)) {
-      const sub = filterCommentItems(item.items);
+      const sub = filterCommentItems(item.items, isPureCommentApi);
       if (sub.length > 0) {
         item.items = sub;
         result.push(item);
@@ -320,8 +305,9 @@ function filterCommentItems(items) {
     const data = item.data || item;
     if (isAdCardNode(item) || isAdCardNode(data)) continue;
 
-    // 评论区插入的「荐读 / 相关推荐 / 广告卡片」多为 category === "card"
+    // 评论列表里插播的非评论卡片（广告/荐读/相关推荐/博主好物）
     if (item.category === "card") {
+      if (isPureCommentApi) continue;
       const titleText = String(
         (data.title && (data.title.text || data.title)) ||
           data.desc ||
@@ -329,9 +315,8 @@ function filterCommentItems(items) {
           ""
       );
       if (
-        !data.text &&
-        (data.card_type ||
-          /广告|荐读|相关推荐|博主好物|热推|推荐/.test(titleText))
+        data.card_type ||
+        /广告|荐读|相关推荐|博主好物|热推|推荐|商品/.test(titleText)
       ) {
         continue;
       }
@@ -393,7 +378,6 @@ function handleDiscover(reqUrl, obj) {
       /containerid=100103/.test(reqUrl) || /[?&]q=[^&]+/.test(reqUrl);
     const isFullHotList = /containerid=106003/.test(reqUrl);
     if (isNormalSearch || isFullHotList) {
-      // 完整热搜榜与正常搜索仅去商业广告词条，不清空结果
       handleFeedAndCards(obj);
       return true;
     }
