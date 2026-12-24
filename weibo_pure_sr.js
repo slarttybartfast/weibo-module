@@ -1,9 +1,9 @@
 /**
- * Shadowrocket 原生微博去广告与净化脚本（v4）
+ * Shadowrocket 原生微博去广告与净化脚本（v5）
  * - 开屏广告清理（兼容 sdkad.php 尾部 OK）
  * - 首页删除「全部关注」，打开默认进入「最新微博 / 最新关注」
- * - 首页关注/最新/热门流去广告（保护自己发的微博）
- * - 评论区 / 详情页 / 转发区去广告
+ * - 首页关注/最新/热门流、他人主页信息流去广告（保护自己发的微博）
+ * - 正文下方、评论区上方及评论区内部/转发区去广告
  * - 发现页仅保留搜索框与微博热搜，去掉下方「热点」栏与「这里什么都没有」占位提示
  * - 话题 / 超话 / 热搜页 / cardlist 去广告
  */
@@ -150,7 +150,7 @@ function handleSplash(body) {
   return JSON.stringify(obj) + suffix;
 }
 
-// ==================== 2. 首页与通用信息流 ====================
+// ==================== 2. 首页、他人主页与通用信息流 ====================
 function isAdMblog(m) {
   if (!m || typeof m !== "object") return false;
 
@@ -195,7 +195,14 @@ function isAdCardNode(node) {
   if (node.ad_info && typeof node.ad_info === "object" && Object.keys(node.ad_info).length > 0) {
     return true;
   }
-  if (node.card_type === 118 || node.card_type === 19 || node.card_type === 217 || node.card_type === 247) {
+  if (
+    node.card_type === 118 ||
+    node.card_type === 19 ||
+    node.card_type === 217 ||
+    node.card_type === 247 ||
+    node.card_type === 182 ||
+    node.card_type === 208
+  ) {
     return true;
   }
 
@@ -203,7 +210,9 @@ function isAdCardNode(node) {
   if (
     itemid.includes("c_type:51") ||
     itemid.includes("t:51") ||
-    /advert|comment_ad|ad_card|_ad\b|sponsor|hongbao|product_ad|bottom_ad/i.test(itemid)
+    /advert|comment_ad|ad_card|_ad\b|sponsor|hongbao|product_ad|bottom_ad|detail_banner|profile_ad/i.test(
+      itemid
+    )
   ) {
     return true;
   }
@@ -237,7 +246,7 @@ function filterFeedItems(items) {
     if (item.category === "feed" || data.mblog || data.mid || data.idstr) {
       const m = data.mblog || data;
       if (isAdMblog(m)) continue;
-      if (isAdCardNode(item)) continue;
+      if (isAdCardNode(item) || isAdCardNode(data)) continue;
       result.push(item);
       continue;
     }
@@ -292,21 +301,50 @@ function handleFeedAndCards(obj) {
   }
 }
 
-// ==================== 3. 帖子详情、评论区与转发区 ====================
+// ==================== 3. 正文下方、评论区上方与评论区内部 ====================
+function cleanExtendObject(ext) {
+  if (!ext || typeof ext !== "object") return;
+  if (Array.isArray(ext.head_cards)) ext.head_cards = [];
+  if (Array.isArray(ext.header_cards)) ext.header_cards = [];
+  if (Array.isArray(ext.top_cards)) ext.top_cards = [];
+  if (Array.isArray(ext.bottom_cards)) ext.bottom_cards = [];
+  if (Array.isArray(ext.recommend_cards)) ext.recommend_cards = [];
+  if (Array.isArray(ext.related_cards)) ext.related_cards = [];
+  if (Array.isArray(ext.hot_cards)) ext.hot_cards = [];
+  if (Array.isArray(ext.cards)) ext.cards = filterCards(ext.cards);
+  if (Array.isArray(ext.advertises)) ext.advertises = [];
+  if (Array.isArray(ext.ad)) ext.ad = [];
+  if (Array.isArray(ext.trends)) ext.trends = [];
+  delete ext.trend;
+  delete ext.reward_info;
+  delete ext.vip_tip;
+  delete ext.semantic_brand_params;
+  delete ext.ad_info;
+  delete ext.follow_data;
+  delete ext.page_info;
+}
+
 function handleDetailAndComment(obj, isPureCommentApi) {
   if (!obj || typeof obj !== "object") return;
 
-  if (Array.isArray(obj.head_cards)) obj.head_cards = [];
-  if (Array.isArray(obj.header_cards)) obj.header_cards = [];
-  if (Array.isArray(obj.top_cards)) obj.top_cards = [];
-  if (Array.isArray(obj.bottom_cards)) obj.bottom_cards = [];
-  if (Array.isArray(obj.recommend_cards)) obj.recommend_cards = [];
-  if (Array.isArray(obj.advertises)) obj.advertises = [];
-  if (Array.isArray(obj.ad)) obj.ad = [];
-  if (Array.isArray(obj.trends)) obj.trends = [];
-  delete obj.trend;
-  delete obj.reward_info;
-  delete obj.vip_tip;
+  cleanExtendObject(obj);
+  if (obj.extend && typeof obj.extend === "object") {
+    cleanExtendObject(obj.extend);
+  }
+  if (obj.detailInfo && typeof obj.detailInfo === "object") {
+    cleanExtendObject(obj.detailInfo);
+    if (obj.detailInfo.extend && typeof obj.detailInfo.extend === "object") {
+      cleanExtendObject(obj.detailInfo.extend);
+    }
+  }
+  if (obj.pageHeader && typeof obj.pageHeader === "object") {
+    if (Array.isArray(obj.pageHeader.data && obj.pageHeader.data.items)) {
+      obj.pageHeader.data.items = filterCommentItems(
+        obj.pageHeader.data.items,
+        false
+      );
+    }
+  }
 
   if (Array.isArray(obj.items)) {
     obj.items = filterCommentItems(obj.items, isPureCommentApi);
@@ -355,19 +393,27 @@ function filterCommentItems(items, isPureCommentApi) {
     const data = item.data || item;
     if (isAdCardNode(item) || isAdCardNode(data)) continue;
 
+    // 评论区上方/内部插播的推广、好物、相关推荐、广告卡片
     if (item.category === "card") {
       if (isPureCommentApi) continue;
-      const titleText = String(
-        (data.title && (data.title.text || data.title)) ||
-          data.desc ||
-          data.adType ||
-          ""
-      );
-      if (
-        data.card_type ||
-        /广告|荐读|相关推荐|博主好物|热推|推荐|商品/.test(titleText)
-      ) {
-        continue;
+      const itemId = String(item.itemId || item.itemid || data.itemid || "");
+      // 保留评论排序/筛选栏等系统功能条，其余推广卡片一律拦截
+      const isSystemBar = /comment_header|sort|filter|tab/i.test(itemId);
+      if (!isSystemBar) {
+        const titleText = String(
+          (data.title && (data.title.text || data.title)) ||
+            data.desc ||
+            data.adType ||
+            ""
+        );
+        if (
+          data.card_type ||
+          data.promotion ||
+          data.ad_info ||
+          /广告|荐读|相关推荐|博主好物|热推|推荐|商品|活动|下载/.test(titleText)
+        ) {
+          continue;
+        }
       }
     }
 
@@ -413,7 +459,6 @@ function handleDiscover(reqUrl, obj) {
       });
 
       if (topHeaderHasHot && !anyChannelHasHot) {
-        // 热搜已在顶层 header，直接清空底部「热点 / 同城」等子频道栏
         obj.channelInfo.channels = [];
       } else {
         const discoverCh = obj.channelInfo.channels.find(
