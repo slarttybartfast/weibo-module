@@ -87,9 +87,6 @@ DOMAIN-SUFFIX,sinajs.cn,DIRECT
 ^https?:\/\/m?api\.weibo\.c(n|om)\/2\/ug\/(checkin|task|gold|coin|incentive|welfare|read\/redpacket\/config) - reject-dict
 
 [Script]
-[Script]
-[Script]
-[Script]
 微博首页默认最新关注 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/groups\/allgroups,requires-body=1,max-size=5242880,timeout=60,script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js?v=5
 微博发现页仅留热搜 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/search\/(finder|container_discover|container_timeline),requires-body=1,max-size=5242880,timeout=60,script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js?v=5
 微博首页关注流去广告 = type=http-response,pattern=^https?:\/\/m?api\.weibo\.c(n|om)\/2\/(groups\/timeline|statuses\/(unread_)?friends(\/|_)timeline|statuses\/container_timeline(_unread|_hot)?|statuses\/unread_hot_timeline|statuses\/video_mixtimeline|\w{5}\/(statuses_unread_hot_timeline|timeline|cardlist)),requires-body=1,max-size=5242880,timeout=60,script-path=https://raw.githubusercontent.com/slarttybartfast/weibo-module/main/weibo_pure_sr.js?v=5
